@@ -1,0 +1,54 @@
+name: Standalone Studio Controls Component Library
+
+on:
+  push:
+    branches:
+      - standalone/current-studio-library-export
+    paths:
+      - "src/standalone/component-library/**"
+      - "src/components/studio-hub/**"
+      - "src/studio-ui/**"
+      - "src/styles/**"
+      - "src/index.css"
+      - "scripts/build-component-library-standalone.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/standalone-studio-component-library.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build production Studio Controls catalog into one HTML file
+        run: npm run build:component-library
+      - name: Verify the standalone HTML is self-contained
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const file = 'public/html_hub/standalone/viewtube-component-library.html'
+          if (!fs.existsSync(file)) throw new Error('Standalone HTML output is missing')
+          const html = fs.readFileSync(file, 'utf8')
+          if (html.length < 100_000) throw new Error('Standalone HTML is unexpectedly small; refusing to publish an incomplete catalog')
+          if (/<script\\b[^>]*\\bsrc=/i.test(html)) throw new Error('Standalone HTML still references an external script')
+          if (/<link\\b[^>]*\\brel=["']stylesheet["'][^>]*\\bhref=/i.test(html)) throw new Error('Standalone HTML still references an external stylesheet')
+          if (!html.includes('data-viewtube-artifact="component-library"')) throw new Error('Standalone artifact marker is missing')
+          console.log(JSON.stringify({ file, bytes: Buffer.byteLength(html), selfContained: true }, null, 2))
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: current-studio-controls-component-library
+          path: public/html_hub/standalone/viewtube-component-library.html
+          if-no-files-found: error
+          retention-days: 30
